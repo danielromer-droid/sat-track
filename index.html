@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>
+<title>Sky Track</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one night-sky instrument panel. Sticky header with observer + data status, tabbed views below, single column on phones. */
+/* Deliberately single dark theme: this is a night-sky tool, used outdoors in the dark. */
+:root {
+  color-scheme: dark;
+  --sky: #070b17;
+  --panel: #0f1628;
+  --panel-2: #16203a;
+  --line: #243152;
+  --ink: #e3e9f7;
+  --muted: #8d99b8;
+  --sunlit: #ffb547;   /* satellite catching sunlight: what you can actually see */
+  --shadow: #6c7fa8;   /* in Earth's shadow */
+  --geo: #b48cff;      /* geostationary belt */
+  --good: #5fd39a;
+  --warn: #ff7a6b;
+  --f-display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-data: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+html, body { height: 100%; }
+body { background: var(--sky); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.45; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--sunlit); outline-offset: 2px; }
+
+header.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  padding-block: 10px 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.brand { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.brand h1 { font-family: var(--f-display); font-weight: 700; font-size: 26px; letter-spacing: .02em; margin: 0; text-transform: uppercase; }
+.brand h1 span { color: var(--sunlit); }
+.clock { font-family: var(--f-data); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.status { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.status b { color: var(--ink); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; }
+.pill.dark { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+.pill.day { color: var(--sunlit); border-color: color-mix(in srgb, var(--sunlit) 40%, transparent); }
+.pill.demo { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+nav.tabs { display: flex; gap: 2px; margin-top: 8px; overflow-x: auto; }
+nav.tabs button {
+  flex: 1 0 auto; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 8px;
+  font-family: var(--f-display); font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); cursor: pointer;
+}
+nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--sunlit); }
+
+main { padding-block: 16px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1100px; margin: 0 auto; }
+section.view { display: grid; gap: 16px; }
+h2 { font-family: var(--f-display); font-size: 20px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+h3 { font-family: var(--f-display); font-size: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 6px; color: var(--muted); }
+p { margin: 0; max-width: 65ch; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.data { font-family: var(--f-data); font-variant-numeric: tabular-nums; font-size: 13px; }
+
+.banner { border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); border-radius: 10px; padding: 10px 12px; font-size: 14px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.banner p { flex: 1 1 260px; }
+
+.skywrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 820px) { .skywrap { grid-template-columns: minmax(0, 1fr); } }
+.skybox { position: relative; width: 100%; max-width: 640px; aspect-ratio: 1; margin: 0 auto; }
+#sky { width: 100%; height: 100%; display: block; touch-action: manipulation; cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); justify-content: center; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin-top: 8px; }
+.kv dt { color: var(--muted); font-size: 13px; }
+.kv dd { margin: 0; font-family: var(--f-data); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.satname { font-family: var(--f-display); font-size: 22px; font-weight: 600; line-height: 1.1; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.chip.sunlit { background: color-mix(in srgb, var(--sunlit) 18%, transparent); color: var(--sunlit); }
+.chip.shadow { background: color-mix(in srgb, var(--shadow) 22%, transparent); color: #b7c4e2; }
+.chip.geo { background: color-mix(in srgb, var(--geo) 20%, transparent); color: var(--geo); }
+.chip.no { background: var(--panel-2); color: var(--muted); }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 500; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--sunlit); color: #1d1405; border-color: var(--sunlit); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+input[type="text"], input[type="number"], input[type="search"], select, textarea { background: var(--sky); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 0; }
+textarea { width: 100%; min-height: 120px; font-family: var(--f-data); font-size: 12px; }
+
+.passes { width: 100%; border-collapse: collapse; font-size: 14px; }
+.passes th { text-align: left; font-family: var(--f-display); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 13px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.passes td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.passes td.data { white-space: nowrap; }
+.passes tr { cursor: pointer; }
+.passes tr:hover td { background: var(--panel-2); }
+.tablewrap { overflow-x: auto; }
+.progress { height: 3px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--sunlit); transition: width .2s; }
+
+.groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; }
+.groups label { display: flex; gap: 8px; align-items: baseline; }
+.groups small { color: var(--muted); }
+
+.arstage { position: relative; width: 100%; height: min(72vh, 720px); border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 120%, #1a2747 0%, #0a1022 55%, #04060d 100%); border: 1px solid var(--line); touch-action: none; }
+.arstage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.arstage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arhud { position: absolute; left: 10px; right: 10px; top: 10px; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; font-family: var(--f-data); font-size: 12px; }
+.arhud span { background: rgba(4,6,13,.65); padding: 3px 8px; border-radius: 6px; }
+.calib { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; }
+.calib label { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+input[type="range"] { width: 100%; accent-color: var(--sunlit); }
+.notes { display: grid; gap: 10px; }
+.notes li { max-width: 70ch; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+a { color: var(--sunlit); }
+@media (prefers-reduced-motion: reduce) { .progress i { transition: none; } }
+</style>
+
+<header class="top">
+  <div class="brand">
+    <h1>Sky<span>Track</span></h1>
+    <div class="clock" id="clock">--:--:--</div>
+  </div>
+  <div class="status">
+    <span>Observer <b id="obsLabel">Paris</b> <span class="data" id="obsCoords"></span></span>
+    <span id="skyState" class="pill">sky</span>
+    <span>Satellites <b id="satCount">0</b> · above horizon <b id="upCount">0</b></span>
+    <span id="dataPill" class="pill demo">demo orbits</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-view="map" id="tab-map">Sky map</button>
+    <button role="tab" aria-selected="false" data-view="passes" id="tab-passes">Passes</button>
+    <button role="tab" aria-selected="false" data-view="ar" id="tab-ar">Camera view</button>
+    <button role="tab" aria-selected="false" data-view="setup" id="tab-setup">Setup</button>
+  </nav>
+</header>
+
+<main>
+  <div class="banner" id="demoBanner" hidden>
+    <p id="demoText">Showing demo orbits with made-up positions, so you can see how the app works. Set your location and load real satellite data from CelesTrak in <b>Setup</b>.</p>
+    <button class="btn primary" id="bannerLoad">Load real data</button>
+  </div>
+
+  <!-- SKY MAP -->
+  <section class="view" id="view-map">
+    <div class="skywrap">
+      <div style="display:grid; gap:10px; min-width:0">
+        <div class="skybox"><canvas id="sky" aria-label="Sky map: zenith in the centre, horizon at the edge, north at the top"></canvas></div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--sunlit)"></i>Sunlit, can be seen if your sky is dark</span>
+          <span><i class="dot" style="background:var(--shadow)"></i>In Earth's shadow</span>
+          <span><i class="dot" style="background:var(--geo)"></i>Geostationary, too faint for the naked eye</span>
+        </div>
+      </div>
+      <div style="display:grid; gap:12px; min-width:0">
+        <div class="card" id="selCard">
+          <h3>Selected</h3>
+          <p class="muted small">Tap a dot on the map, or search below.</p>
+        </div>
+        <div class="card">
+          <h3>Find a satellite</h3>
+          <input type="search" id="search" placeholder="ISS, NOAA 19, STARLINK-1234…" style="width:100%" list="satlist">
+          <datalist id="satlist"></datalist>
+          <div class="toolbar" style="margin-top:8px">
+            <label class="small"><input type="checkbox" id="showLabels" checked> Labels for bright and selected</label>
+            <label class="small"><input type="checkbox" id="showShadow" checked> Show satellites in shadow</label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PASSES -->
+  <section class="view" id="view-passes" hidden>
+    <div class="toolbar" style="justify-content:space-between">
+      <h2>Upcoming passes</h2>
+      <div class="toolbar">
+        <label class="small muted" for="passHours">Next</label>
+        <select id="passHours"><option value="12">12 h</option><option value="24" selected>24 h</option><option value="48">48 h</option></select>
+        <label class="small muted" for="passMinEl">min. height</label>
+        <select id="passMinEl"><option value="10" selected>10°</option><option value="20">20°</option><option value="30">30°</option></select>
+        <label class="small"><input type="checkbox" id="onlyVisible" checked> Only naked-eye visible</label>
+        <button class="btn" id="recalc">Recalculate</button>
+      </div>
+    </div>
+    <div class="progress"><i id="passProg"></i></div>
+    <p class="small muted" id="passNote">A pass is marked visible when the satellite is in sunlight while the sun is at least 6° below your horizon. That is when satellites shine against a dark sky, usually the first hours after sunset and before sunrise.</p>
+    <div class="card tablewrap" style="padding:0">
+      <table class="passes">
+        <thead><tr><th>Satellite</th><th>Rises</th><th>Highest</th><th>Sets</th><th>Path</th><th>Seen?</th></tr></thead>
+        <tbody id="passBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CAMERA / AR -->
+  <section class="view" id="view-ar" hidden>
+    <div class="toolbar" style="justify-content:space-between">
+      <h2>Point at the sky</h2>
+      <div class="toolbar">
+        <button class="btn primary" id="arStart">Start camera &amp; compass</button>
+        <button class="btn" id="arStop" hidden>Stop</button>
+      </div>
+    </div>
+    <p class="small muted" id="arMsg">Hold your phone upright and point it at the sky. Labels sit where each satellite is right now. Without camera or compass (for example on a laptop), drag the view to look around.</p>
+    <div class="arstage" id="arStage">
+      <video id="arVideo" playsinline muted autoplay hidden></video>
+      <canvas id="arCanvas"></canvas>
+      <div class="arhud"><span id="arHead">facing N · 20° up</span><span id="arMode">drag to look</span></div>
+    </div>
+    <div class="card">
+      <h3>Calibrate</h3>
+      <div class="calib">
+        <label for="fov">Camera field of view (vertical) <span class="data" id="fovVal">62°</span><input type="range" id="fov" min="30" max="100" value="62"></label>
+        <label for="compassOff">Compass correction <span class="data" id="offVal">0°</span><input type="range" id="compassOff" min="-180" max="180" value="0"></label>
+      </div>
+      <p class="small muted" style="margin-top:8px">Phone compasses drift near metal and cars. Point at a known satellite or the Moon, then nudge the correction until the label lines up.</p>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section class="view" id="view-setup" hidden>
+    <div class="card">
+      <h3>Your location</h3>
+      <div class="toolbar">
+        <button class="btn primary" id="geoBtn">Use my location</button>
+        <select id="cityPick" aria-label="Pick a city">
+          <option value="">Or pick a city…</option>
+          <option value="48.8566,2.3522,35,Paris">Paris</option>
+          <option value="43.2965,5.3698,12,Marseille">Marseille</option>
+          <option value="45.7640,4.8357,170,Lyon">Lyon</option>
+          <option value="37.5079,15.0830,10,Catania">Catania</option>
+          <option value="38.1157,13.3615,14,Palermo">Palermo</option>
+          <option value="51.5074,-0.1278,11,London">London</option>
+          <option value="40.4168,-3.7038,650,Madrid">Madrid</option>
+          <option value="40.7128,-74.0060,10,New York">New York</option>
+        </select>
+        <input type="number" id="latIn" step="0.0001" placeholder="Latitude" style="width:120px" aria-label="Latitude">
+        <input type="number" id="lonIn" step="0.0001" placeholder="Longitude" style="width:120px" aria-label="Longitude">
+        <button class="btn" id="coordBtn">Set</button>
+      </div>
+      <p class="small muted" id="geoMsg" style="margin-top:8px"></p>
+    </div>
+
+    <div class="card">
+      <h3>Satellite groups</h3>
+      <div class="groups" id="groupBox"></div>
+      <div class="toolbar" style="margin-top:12px">
+        <button class="btn primary" id="loadBtn">Load from CelesTrak</button>
+        <span class="small muted" id="loadMsg"></span>
+      </div>
+      <p class="small muted" style="margin-top:8px">Orbit data comes from <a href="https://celestrak.org/NORAD/elements/" target="_blank" rel="noopener">CelesTrak</a> and is kept for 2 hours on this device, since the orbits barely change in that time.</p>
+    </div>
+
+    <div class="card">
+      <h3>Paste orbit data instead</h3>
+      <p class="small muted">If the download is blocked, open a group in a new tab, copy all the text, and paste it here. Each satellite is a name line followed by two lines starting with 1 and 2 (TLE format).</p>
+      <div class="toolbar small" style="margin:8px 0" id="tleLinks"></div>
+      <textarea id="tleText" placeholder="ISS (ZARYA)&#10;1 25544U 98067A   …&#10;2 25544  51.64…"></textarea>
+      <div class="toolbar" style="margin-top:8px">
+        <button class="btn" id="pasteBtn">Use pasted data</button>
+        <label class="btn" for="tleFile">Open a .txt file</label>
+        <input type="file" id="tleFile" accept=".txt,.tle,text/plain" hidden>
+        <button class="btn" id="demoBtn">Back to demo orbits</button>
+      </div>
+    </div>
+
+    <div class="card notes">
+      <h3>What you can and cannot see</h3>
+      <ul class="small">
+        <li><b>Naked eye:</b> the ISS, Tiangong, fresh Starlink "trains" and a few hundred large satellites and rocket bodies. They shine by reflected sunlight, so you see them mainly in the hours after dusk and before dawn, as steady moving points crossing the sky in a few minutes.</li>
+        <li><b>TV, radio and telecom (geostationary):</b> they sit 35,786 km up in a fixed spot above the equator. They are far too faint to see without a telescope, but this app marks exactly where they are, which is also where satellite dishes point.</li>
+        <li><b>GPS and navigation:</b> about 20,000 km up. Too faint to see by eye.</li>
+        <li><b>Military:</b> CelesTrak publishes the military satellites that are in the public catalog. Classified spy satellites are left out of official catalogs, so no public app can show them reliably. Amateur observers do track some of them, but that data is unofficial.</li>
+        <li><b>Brightness:</b> a satellite is drawn amber when sunlight hits it. It only stands out to your eye if your own sky is dark too.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
+<script>
+(() => {
+"use strict";
+const S = window.satellite;
+const DEG = Math.PI / 180, RAD = 180 / Math.PI, RE = 6371;
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+
+const GROUPS = [
+  { id: "stations", label: "Space stations", note: "ISS, Tiangong", on: true },
+  { id: "visual", label: "Brightest satellites", note: "~150, naked eye", on: true },
+  { id: "starlink", label: "Starlink", note: "thousands, heavy", on: false },
+  { id: "gps-ops", label: "GPS", note: "navigation", on: false },
+  { id: "weather", label: "Weather", note: "NOAA, Meteosat…", on: false },
+  { id: "geo", label: "Geostationary", note: "TV, radio, telecom", on: true },
+  { id: "military", label: "Military", note: "public catalog only", on: false },
+];
+const groupUrl = g => `https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle`;
+
+// ---------- state ----------
+let obs = store.get("st.obs") || { lat: 48.8566, lon: 2.3522, h: 0.035, name: "Paris" };
+let sats = [];            // {name, id, group, rec, geo}
+let live = [];            // per-sat current {az, el, range, alt, sunlit, eci}
+let selected = null;
+let isDemo = true;
+let groupOn = store.get("st.groups") || Object.fromEntries(GROUPS.map(g => [g.id, g.on]));
+
+// ---------- astronomy ----------
+function sunEci(date) {
+  // Low-precision solar position (Astronomical Almanac), returns unit vector in ECI (TEME close enough).
+  const jd = date.getTime() / 86400000 + 2440587.5, n = jd - 2451545.0;
+  const L = (280.460 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * DEG;
+  const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG, eps = (23.439 - 0.0000004 * n) * DEG;
+  return { x: Math.cos(lam), y: Math.cos(eps) * Math.sin(lam), z: Math.sin(eps) * Math.sin(lam) };
+}
+function observerGd() { return { latitude: obs.lat * DEG, longitude: obs.lon * DEG, height: obs.h || 0 }; }
+function sunAltitude(date, gmst) {
+  const s = sunEci(date), AU = 149597870;
+  const ecf = S.eciToEcf({ x: s.x * AU, y: s.y * AU, z: s.z * AU }, gmst);
+  return S.ecfToLookAngles(observerGd(), ecf).elevation * RAD;
+}
+function isSunlit(p, s) {
+  const d = p.x * s.x + p.y * s.y + p.z * s.z;
+  if (d > 0) return true;
+  const px = p.x - d * s.x, py = p.y - d * s.y, pz = p.z - d * s.z;
+  return Math.sqrt(px * px + py * py + pz * pz) > RE;
+}
+function look(sat, date, gmst, sun, gd) {
+  const pv = S.propagate(sat.rec, date);
+  if (!pv || !pv.position || isNaN(pv.position.x)) return null;
+  const la = S.ecfToLookAngles(gd, S.eciToEcf(pv.position, gmst));
+  const p = pv.position;
+  return { az: la.azimuth * RAD, el: la.elevation * RAD, range: la.rangeSat,
+           alt: Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) - 6378.137, sunlit: isSunlit(p, sun) };
+}
+const compass = az => ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"][Math.round(((az % 360) + 360) % 360 / 22.5) % 16];
+
+// ---------- TLE parsing & demo ----------
+function parseTle(text, group) {
+  const lines = text.split(/\r?\n/).map(l => l.trimEnd()).filter(l => l.trim());
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].startsWith("1 ") && lines[i + 1] && lines[i + 1].startsWith("2 ")) {
+      const name = (i > 0 && !lines[i - 1].startsWith("2 ") && !lines[i - 1].startsWith("1 ")) ? lines[i - 1].trim() : "NORAD " + lines[i].slice(2, 7).trim();
+      try {
+        const rec = S.twoline2satrec(lines[i], lines[i + 1]);
+        if (!rec.error) out.push(mkSat(name, rec, group));
+      } catch (e) {}
+      i++;
+    }
+  }
+  return out;
+}
+function mkSat(name, rec, group) {
+  const revPerDay = rec.no * 1440 / (2 * Math.PI);
+  return { name, id: rec.satnum, group, rec, geo: Math.abs(revPerDay - 1.0027) < 0.02 && rec.ecco < 0.02 };
+}
+function tleChecksum(l) { let s = 0; for (const c of l.slice(0, 68)) { if (c >= "0" && c <= "9") s += +c; else if (c === "-") s += 1; } return l.slice(0, 68) + (s % 10); }
+function demoTle(num, incl, raan, ecc, argp, ma, n) {
+  const d = new Date(), y = d.getUTCFullYear(), start = Date.UTC(y, 0, 1);
+  const doy = (d.getTime() - start) / 86400000 + 1;
+  const ep = String(y % 100).padStart(2, "0") + doy.toFixed(8).padStart(12, "0");
+  const f = (v, w, p) => v.toFixed(p).padStart(w, " ");
+  const l1 = tleChecksum(`1 ${String(num).padStart(5, "0")}U 00000A   ${ep}  .00000000  00000-0  00000-0 0  999 `);
+  const l2 = tleChecksum(`2 ${String(num).padStart(5, "0")} ${f(incl, 8, 4)} ${f(raan, 8, 4)} ${String(Math.round(ecc * 1e7)).padStart(7, "0")} ${f(argp, 8, 4)} ${f(ma, 8, 4)} ${f(n, 11, 8)}    10`);
+  return [l1, l2];
+}
+function demoSats() {
+  // Invented orbits with today's epoch, placed so a few are overhead. Shapes are realistic, positions are not real.
+  const gmst = S.gstime(new Date()) * RAD;
+  const ra0 = gmst + obs.lon; // right ascension currently on the observer's meridian
+  const list = [
+    ["DEMO STATION", "stations", 51.64, ra0 - 20, 0.0005, 90, 10, 15.50],
+    ["DEMO STATION 2", "stations", 41.47, ra0 + 50, 0.0004, 90, 300, 15.60],
+    ["DEMO BRIGHT 1", "visual", 98.6, ra0 + 5, 0.001, 90, 0 + obs.lat, 14.30],
+    ["DEMO BRIGHT 2", "visual", 74.0, ra0 - 60, 0.002, 0, 40, 14.80],
+    ["DEMO BRIGHT 3", "visual", 82.5, ra0 + 120, 0.003, 0, 200, 13.80],
+    ["DEMO WEATHER", "weather", 98.7, ra0 - 10, 0.001, 0, 120, 14.20],
+    ["DEMO NAV", "gps-ops", 55.0, ra0, 0.005, 0, 60, 2.0056],
+  ];
+  for (let k = 0; k < 8; k++) list.push([`DEMO STARLINK ${k + 1}`, "starlink", 53.0, ra0 - 35, 0.0001, 0, 25 - k * 1.2, 15.06]);
+  for (let k = 0; k < 10; k++) list.push([`DEMO GEO ${k + 1}`, "geo", 0.05, 0, 0.0002, 0, ((ra0 - 60 + k * 13) % 360 + 360) % 360, 1.00273]);
+  return list.map((d, i) => { const [a, b] = demoTle(90000 + i, d[2], ((d[3] % 360) + 360) % 360, d[4], d[5], ((d[6] % 360) + 360) % 360, d[7]); return mkSat(d[0], S.twoline2satrec(a, b), d[1]); });
+}
+
+// ---------- data loading ----------
+async function loadCelestrak() {
+  const wanted = GROUPS.filter(g => groupOn[g.id]);
+  if (!wanted.length) { $("loadMsg").textContent = "Pick at least one group."; return; }
+  $("loadBtn").disabled = true;
+  let all = [], failed = [];
+  for (const g of wanted) {
+    $("loadMsg").textContent = `Downloading ${g.label}…`;
+    const cache = store.get("st.tle." + g.id);
+    let text = cache && Date.now() - cache.t < 2 * 3600e3 ? cache.text : null;
+    if (!text) {
+      try {
+        const r = await fetch(groupUrl(g.id));
+        if (!r.ok) throw new Error(r.status);
+        text = await r.text();
+        if (!/^1 /m.test(text)) throw new Error("no data");
+        store.set("st.tle." + g.id, { t: Date.now(), text });
+      } catch (e) { failed.push(g.label); continue; }
+    }
+    all = all.concat(parseTle(text, g.id));
+  }
+  $("loadBtn").disabled = false;
+  if (all.length) {
+    setSats(dedupe(all), false);
+    $("loadMsg").textContent = `Loaded ${all.length.toLocaleString()} satellites.` + (failed.length ? ` Could not reach: ${failed.join(", ")}.` : "");
+  } else {
+    $("loadMsg").textContent = "CelesTrak could not be reached from here. This happens inside a sandboxed preview. Use the paste box below, or open the standalone file in your browser.";
+  }
+}
+function dedupe(list) { const seen = new Map(); for (const s of list) if (!seen.has(s.id)) seen.set(s.id, s); return [...seen.values()]; }
+function setSats(list, demo) {
+  sats = list; isDemo = demo; selected = null;
+  $("satCount").textContent = sats.length.toLocaleString();
+  $("dataPill").textContent = demo ? "demo orbits" : "live orbits";
+  $("dataPill").className = "pill " + (demo ? "demo" : "dark");
+  $("demoBanner").hidden = !demo;
+  const dl = $("satlist"); dl.innerHTML = "";
+  sats.slice(0, 3000).forEach(s => { const o = document.createElement("option"); o.value = s.name; dl.appendChild(o); });
+  tick(); renderSel(); computePasses();
+}
+
+// ---------- live loop ----------
+function tick() {
+  const now = new Date(), gmst = S.gstime(now), sun = sunEci(now), gd = observerGd();
+  live = sats.map(s => look(s, now, gmst, sun, gd));
+  const sunAlt = sunAltitude(now, gmst);
+  const st = $("skyState");
+  if (sunAlt < -6) { st.textContent = `dark sky · sun ${sunAlt.toFixed(0)}°`; st.className = "pill dark"; }
+  else { st.textContent = sunAlt < 0 ? `twilight · sun ${sunAlt.toFixed(0)}°` : `daytime · sun ${sunAlt.toFixed(0)}°`; st.className = "pill day"; }
+  $("upCount").textContent = live.filter(l => l && l.el > 0).length.toLocaleString();
+  $("clock").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  $("obsLabel").textContent = obs.name || "Custom";
+  $("obsCoords").textContent = `${obs.lat.toFixed(2)}°, ${obs.lon.toFixed(2)}°`;
+  drawSky(); renderSel(true);
+}
+
+// ---------- sky map ----------
+const sky = $("sky"); let skyHits = [];
+function fitCanvas(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); }
+  const ctx = c.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return [ctx, r.width, r.height];
+}
+function satColor(s, l) { return s.geo ? css("--geo") : l.sunlit ? css("--sunlit") : css("--shadow"); }
+function isBright(s) { return s.group === "stations" || s.group === "visual"; }
+function drawSky() {
+  if ($("view-map").hidden) return;
+  const [ctx, w, h] = fitCanvas(sky), cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 22;
+  const P = (az, el) => { const r = R * (90 - el) / 90, a = az * DEG; return [cx - r * Math.sin(a), cy - r * Math.cos(a)]; }; // E on the left: looking up
+  ctx.clearRect(0, 0, w, h);
+  const grd = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+  grd.addColorStop(0, "#0d1530"); grd.addColorStop(1, "#070b17");
+  ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 2 * Math.PI); ctx.fill();
+  ctx.strokeStyle = css("--line"); ctx.lineWidth = 1;
+  [0, 30, 60].forEach(el => { ctx.beginPath(); ctx.arc(cx, cy, R * (90 - el) / 90, 0, 2 * Math.PI); ctx.stroke(); });
+  for (let a = 0; a < 360; a += 45) { const [x, y] = P(a, 0); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); }
+  ctx.fillStyle = css("--muted"); ctx.font = "500 11px " + css("--f-data"); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  [["N", 0], ["E", 90], ["S", 180], ["W", 270]].forEach(([t, a]) => { const r = R + 12, x = cx - r * Math.sin(a * DEG), y = cy - r * Math.cos(a * DEG); ctx.fillStyle = t === "N" ? css("--sunlit") : css("--muted"); ctx.fillText(t, x, y); });
+  ctx.fillStyle = css("--muted"); ctx.fillText("30°", cx + 4, cy - R * 60 / 90 + 8); ctx.fillText("60°", cx + 4, cy - R * 30 / 90 + 8);
+
+  // selected track ±10 min
+  if (selected) {
+    const gd = observerGd(), t0 = Date.now(); ctx.beginPath(); let pen = false;
+    for (let m = -10; m <= 15; m += 0.5) {
+      const d = new Date(t0 + m * 60e3), l = look(selected, d, S.gstime(d), sunEci(d), gd);
+      if (!l || l.el < 0) { pen = false; continue; }
+      const [x, y] = P(l.az, l.el); pen ? ctx.lineTo(x, y) : ctx.moveTo(x, y); pen = true;
+    }
+    ctx.strokeStyle = "rgba(255,181,71,.55)"; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  }
+  skyHits = [];
+  const showShadow = $("showShadow").checked, showLabels = $("showLabels").checked;
+  const many = sats.length > 1500;
+  sats.forEach((s, i) => {
+    const l = live[i]; if (!l || l.el < 0) return;
+    if (!showShadow && !l.sunlit && !s.geo) return;
+    const [x, y] = P(l.az, l.el), r = s === selected ? 6 : isBright(s) ? 4 : many ? 1.6 : 3;
+    ctx.fillStyle = satColor(s, l); ctx.globalAlpha = l.sunlit || s.geo ? 1 : .7;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1;
+    skyHits.push([x, y, s]);
+    if (showLabels && (s === selected || sats.length <= 60 || (isBright(s) && !many))) {
+      ctx.fillStyle = css("--ink"); ctx.font = "500 11px " + css("--f-body"); ctx.textAlign = "left";
+      ctx.fillText(s.name, x + 7, y - 1);
+    }
+  });
+  if (selected) { const i = sats.indexOf(selected), l = live[i]; if (l && l.el >= 0) { const [x, y] = P(l.az, l.el); ctx.strokeStyle = css("--ink"); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 10, 0, 2 * Math.PI); ctx.stroke(); } }
+}
+sky.addEventListener("click", e => {
+  const r = sky.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 18 * 18;
+  for (const [hx, hy, s] of skyHits) { const d = (hx - x) ** 2 + (hy - y) ** 2; if (d < bd) { bd = d; best = s; } }
+  if (best) { selected = best; renderSel(); drawSky(); }
+});
+function renderSel(liveOnly) {
+  const card = $("selCard");
+  if (!selected) { if (!liveOnly) card.innerHTML = `<h3>Selected</h3><p class="muted small">Tap a dot on the map, or search below. Satellites in amber are catching sunlight.</p>`; return; }
+  const l = live[sats.indexOf(selected)];
+  const grp = (GROUPS.find(g => g.id === selected.group) || { label: "Pasted" }).label;
+  const chip = selected.geo ? `<span class="chip geo">Geostationary · not visible to the eye</span>` : !l ? "" : l.el < 0 ? `<span class="chip no">Below horizon</span>` : l.sunlit ? `<span class="chip sunlit">Sunlit</span>` : `<span class="chip shadow">In Earth's shadow</span>`;
+  card.innerHTML = `<h3>Selected</h3><div class="satname">${esc(selected.name)}</div>
+    <div style="margin-top:6px; display:flex; gap:6px; flex-wrap:wrap">${chip}<span class="chip no">${esc(grp)}</span></div>
+    ${l ? `<dl class="kv">
+      <dt>Direction</dt><dd>${l.az.toFixed(0)}° ${compass(l.az)}</dd>
+      <dt>Height in sky</dt><dd>${l.el.toFixed(1)}°</dd>
+      <dt>Distance</dt><dd>${Math.round(l.range).toLocaleString()} km</dd>
+      <dt>Altitude</dt><dd>${Math.round(l.alt).toLocaleString()} km</dd>
+      <dt>Catalog no.</dt><dd>${esc(selected.id)}</dd></dl>` : `<p class="small muted">Orbit could not be computed.</p>`}
+    <p class="small muted" style="margin-top:8px">${selected.geo ? "Fixed above the equator. Satellite dishes for this one point in this direction." : "Dashed line: its path over the next 15 minutes."}</p>`;
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+$("search").addEventListener("change", e => {
+  const q = e.target.value.trim().toUpperCase(); if (!q) return;
+  const s = sats.find(s => s.name.toUpperCase() === q) || sats.find(s => s.name.toUpperCase().includes(q) || String(s.id) === q);
+  if (s) { selected = s; renderSel(); drawSky(); }
+});
+["showLabels", "showShadow"].forEach(id => $(id).addEventListener("change", drawSky));
+
+// ---------- passes ----------
+let passJob = 0;
+function computePasses() {
+  const job = ++passJob, hours = +$("passHours").value, minEl = +$("passMinEl").value;
+  const gd = observerGd(), t0 = Date.now(), step = 60e3, steps = hours * 60;
+  // Large constellations: only passes for the brightest/stations groups and anything selected, to keep phones responsive.
+  let pool = sats.filter(s => !s.geo);
+  if (pool.length > 400) pool = pool.filter(s => isBright(s) || s.group === "weather").concat(selected && !selected.geo ? [selected] : []);
+  pool = pool.slice(0, 600);
+  $("passNote").dataset.base = $("passNote").dataset.base || $("passNote").textContent;
+  $("passNote").textContent = $("passNote").dataset.base + (pool.length < sats.filter(s => !s.geo).length ? ` Passes are listed for ${pool.length} bright satellites; large groups like Starlink show on the map only.` : "");
+  // precompute per-step sky data
+  const times = [], gm = [], suns = [], sunAlts = [];
+  for (let k = 0; k <= steps; k++) { const d = new Date(t0 + k * step); times.push(d); gm.push(S.gstime(d)); suns.push(sunEci(d)); sunAlts.push(sunAltitude(d, gm[k])); }
+  const passes = []; let idx = 0;
+  function chunk() {
+    if (job !== passJob) return;
+    const end = Math.min(idx + 15, pool.length);
+    for (; idx < end; idx++) {
+      const s = pool[idx]; let cur = null;
+      for (let k = 0; k <= steps; k++) {
+        const l = look(s, times[k], gm[k], suns[k], gd); if (!l) break;
+        if (l.el >= minEl) {
+          const vis = l.sunlit && sunAlts[k] < -6;
+          if (!cur) cur = { s, start: times[k], startAz: l.az, max: l, maxT: times[k], visible: vis, visFrom: vis ? times[k] : null };
+          if (l.el > cur.max.el) { cur.max = l; cur.maxT = times[k]; }
+          if (vis) { cur.visible = true; cur.visFrom = cur.visFrom || times[k]; }
+          cur.end = times[k]; cur.endAz = l.az;
+        } else if (cur) { passes.push(cur); cur = null; }
+      }
+      if (cur) passes.push(cur);
+    }
+    $("passProg").style.width = (100 * idx / Math.max(pool.length, 1)) + "%";
+    if (idx < pool.length) setTimeout(chunk, 0); else renderPasses(passes);
+  }
+  $("passBody").innerHTML = `<tr><td colspan="6" class="muted">Calculating…</td></tr>`;
+  setTimeout(chunk, 0);
+}
+let lastPasses = [];
+function renderPasses(passes) {
+  lastPasses = passes.sort((a, b) => a.start - b.start);
+  const only = $("onlyVisible").checked, rows = lastPasses.filter(p => !only || p.visible).slice(0, 200);
+  const t = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = d => { const n = new Date(); return d.toDateString() === n.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " "; };
+  $("passBody").innerHTML = rows.length ? rows.map((p, i) => `<tr data-i="${lastPasses.indexOf(p)}">
+    <td><b>${esc(p.s.name)}</b></td>
+    <td class="data">${day(p.start)}${t(p.start)}</td>
+    <td class="data">${t(p.maxT)} · ${p.max.el.toFixed(0)}°</td>
+    <td class="data">${t(p.end)}</td>
+    <td class="data">${compass(p.startAz)} → ${compass(p.endAz)}</td>
+    <td>${p.visible ? `<span class="chip sunlit">Visible${p.visFrom && p.visFrom > p.start ? " from " + t(p.visFrom) : ""}</span>` : `<span class="chip no">${p.max.sunlit ? "Daylight" : "In shadow"}</span>`}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="muted">No ${only ? "naked-eye visible " : ""}passes in this window. ${only ? "Untick “Only naked-eye visible” to see all passes, or try 48 h." : ""}</td></tr>`;
+}
+$("passBody").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (!tr) return; selected = lastPasses[+tr.dataset.i].s; show("map"); renderSel(); drawSky(); });
+$("recalc").addEventListener("click", computePasses);
+["passHours", "passMinEl"].forEach(id => $(id).addEventListener("change", computePasses));
+$("onlyVisible").addEventListener("change", () => renderPasses(lastPasses));
+
+// ---------- AR / camera view ----------
+const arC = $("arCanvas"), video = $("arVideo");
+let view = { yaw: 180, pitch: 25 };       // degrees, used in drag mode
+let sensor = null;                          // {alpha, beta, gamma}
+let arOn = false, stream = null, dragging = null;
+function vec(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cameraBasis() {
+  const off = +$("compassOff").value;
+  if (sensor) {
+    // W3C DeviceOrientation: R = Rz(alpha) Rx(beta) Ry(gamma) maps device axes to East-North-Up.
+    const a = (sensor.alpha - off) * DEG, b = sensor.beta * DEG, g = sensor.gamma * DEG;
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+    const col1 = [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg];
+    const col2 = [-sa * cb, ca * cb, sb];
+    const col3 = [ca * sg + sa * sb * cg, sa * sg - ca * sb * cg, cb * cg];
+    let right = col1, up = col2; const fwd = col3.map(v => -v);
+    const th = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * DEG;
+    const r2 = right.map((v, i) => v * Math.cos(th) - up[i] * Math.sin(th)), u2 = right.map((v, i) => v * Math.sin(th) + up[i] * Math.cos(th));
+    return { fwd, right: r2, up: u2 };
+  }
+  const y = (view.yaw + off) * DEG, p = view.pitch * DEG;
+  const fwd = [Math.sin(y) * Math.cos(p), Math.cos(y) * Math.cos(p), Math.sin(p)];
+  const right = [Math.cos(y), -Math.sin(y), 0];
+  return { fwd, right, up: vec(right, fwd) };
+}
+function enu(az, el) { const a = az * DEG, e = el * DEG; return [Math.cos(e) * Math.sin(a), Math.cos(e) * Math.cos(a), Math.sin(e)]; }
+function drawAR() {
+  if ($("view-ar").hidden) return;
+  const [ctx, w, h] = fitCanvas(arC), B = cameraBasis();
+  const f = (h / 2) / Math.tan(+$("fov").value * DEG / 2);
+  const proj = v => { const z = dot(v, B.fwd); if (z <= 0.05) return null; return [w / 2 + f * dot(v, B.right) / z, h / 2 - f * dot(v, B.up) / z]; };
+  ctx.clearRect(0, 0, w, h);
+  // altitude grid: horizon + 30/60 lines, compass ticks
+  ctx.lineWidth = 1; ctx.font = "500 11px " + css("--f-data"); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  [0, 30, 60].forEach(el => {
+    ctx.strokeStyle = el === 0 ? "rgba(255,181,71,.7)" : "rgba(141,153,184,.35)"; ctx.beginPath(); let pen = false;
+    for (let az = 0; az <= 360; az += 2) { const p = proj(enu(az, el)); if (!p) { pen = false; continue; } pen ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); pen = true; }
+    ctx.stroke();
+  });
+  ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((t, i) => { const p = proj(enu(i * 45, 0)); if (p) { ctx.fillStyle = t === "N" ? css("--sunlit") : css("--ink"); ctx.fillText(t, p[0], p[1] - 12); } });
+  for (const el of [30, 60]) for (let az = 0; az < 360; az += 90) { const p = proj(enu(az, el)); if (p) { ctx.fillStyle = css("--muted"); ctx.fillText(el + "°", p[0], p[1] - 9); } }
+  // satellites
+  const many = sats.length > 1500;
+  sats.forEach((s, i) => {
+    const l = live[i]; if (!l || l.el < -2) return;
+    const p = proj(enu(l.az, l.el)); if (!p || p[0] < -40 || p[0] > w + 40 || p[1] < -40 || p[1] > h + 40) return;
+    const col = satColor(s, l), r = s === selected ? 6 : isBright(s) ? 4.5 : many ? 2 : 3.5;
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI); ctx.fill();
+    if (s === selected) { ctx.strokeStyle = css("--ink"); ctx.beginPath(); ctx.arc(p[0], p[1], 12, 0, 2 * Math.PI); ctx.stroke(); }
+    if (!many || isBright(s) || s === selected) {
+      ctx.textAlign = "left"; ctx.font = (isBright(s) ? "600 13px " : "500 11px ") + css("--f-body");
+      const label = s.name + (s.geo ? " · GEO" : "");
+      ctx.fillStyle = "rgba(4,6,13,.6)"; const tw = ctx.measureText(label).width; ctx.fillRect(p[0] + 8, p[1] - 9, tw + 8, 17);
+      ctx.fillStyle = col; ctx.fillText(label, p[0] + 12, p[1]);
+    }
+  });
+  // reticle
+  ctx.strokeStyle = "rgba(227,233,247,.5)"; ctx.beginPath(); ctx.moveTo(w / 2 - 10, h / 2); ctx.lineTo(w / 2 + 10, h / 2); ctx.moveTo(w / 2, h / 2 - 10); ctx.lineTo(w / 2, h / 2 + 10); ctx.stroke();
+  const az = (Math.atan2(B.fwd[0], B.fwd[1]) * RAD + 360) % 360, el = Math.asin(Math.max(-1, Math.min(1, B.fwd[2]))) * RAD;
+  $("arHead").textContent = `facing ${compass(az)} ${az.toFixed(0)}° · ${el.toFixed(0)}° up`;
+}
+function onOrient(e) {
+  let alpha = e.alpha;
+  if (typeof e.webkitCompassHeading === "number") alpha = 360 - e.webkitCompassHeading; // iOS true compass
+  if (alpha == null || e.beta == null) return;
+  sensor = { alpha, beta: e.beta, gamma: e.gamma || 0 };
+  $("arMode").textContent = e.absolute || typeof e.webkitCompassHeading === "number" ? "compass" : "relative compass, calibrate";
+}
+async function startAR() {
+  const msgs = [];
+  // Orientation (iOS needs an explicit permission from the tap)
+  try {
+    if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+      const r = await DeviceOrientationEvent.requestPermission(); if (r !== "granted") msgs.push("Compass access was declined.");
+    }
+    if ("ondeviceorientationabsolute" in window) window.addEventListener("deviceorientationabsolute", onOrient);
+    else window.addEventListener("deviceorientation", onOrient);
+  } catch (e) { msgs.push("Compass is not available here."); }
+  // Camera
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no camera API");
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    video.srcObject = stream; video.hidden = false; await video.play().catch(() => {});
+  } catch (e) { msgs.push("The camera is not available here, so the view stays dark."); }
+  arOn = true; $("arStart").hidden = true; $("arStop").hidden = false;
+  try { await navigator.wakeLock?.request("screen"); } catch (e) {}
+  setTimeout(() => { if (!sensor) msgs.push("No compass readings yet; drag to look around instead."); $("arMsg").textContent = msgs.length ? msgs.join(" ") + " This usually means the page is inside a preview frame or on a computer. Open the standalone file on your phone for the full camera view." : "Camera and compass are on. Hold the phone upright and point at the sky."; }, 1500);
+}
+function stopAR() {
+  window.removeEventListener("deviceorientationabsolute", onOrient); window.removeEventListener("deviceorientation", onOrient);
+  if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video.hidden = true; sensor = null; arOn = false;
+  $("arStart").hidden = false; $("arStop").hidden = true; $("arMode").textContent = "drag to look";
+}
+$("arStart").addEventListener("click", startAR); $("arStop").addEventListener("click", stopAR);
+const stage = $("arStage");
+stage.addEventListener("pointerdown", e => { if (sensor) return; dragging = [e.clientX, e.clientY, view.yaw, view.pitch]; stage.setPointerCapture(e.pointerId); });
+stage.addEventListener("pointermove", e => { if (!dragging) return; const k = +$("fov").value / stage.clientHeight; view.yaw = (dragging[2] - (e.clientX - dragging[0]) * k + 360) % 360; view.pitch = Math.max(-10, Math.min(90, dragging[3] + (e.clientY - dragging[1]) * k)); drawAR(); });
+stage.addEventListener("pointerup", () => dragging = null); stage.addEventListener("pointercancel", () => dragging = null);
+$("fov").addEventListener("input", e => { $("fovVal").textContent = e.target.value + "°"; drawAR(); });
+$("compassOff").addEventListener("input", e => { $("offVal").textContent = e.target.value + "°"; drawAR(); });
+
+// ---------- setup UI ----------
+function setObs(o, msg) { obs = o; store.set("st.obs", obs); $("geoMsg").textContent = msg || ""; if (isDemo) setSats(demoSats(), true); else { tick(); computePasses(); } }
+$("geoBtn").addEventListener("click", () => {
+  if (!navigator.geolocation) { $("geoMsg").textContent = "This browser cannot share its location. Pick a city or type coordinates."; return; }
+  $("geoMsg").textContent = "Asking for your location…";
+  navigator.geolocation.getCurrentPosition(
+    p => setObs({ lat: p.coords.latitude, lon: p.coords.longitude, h: (p.coords.altitude || 0) / 1000, name: "My location" }, `Using your location (accurate to about ${Math.round(p.coords.accuracy)} m).`),
+    err => { $("geoMsg").textContent = err.code === 1 ? "Location access was refused. Inside a preview frame this is expected. Pick a city or type coordinates." : "Could not get a location fix. Pick a city or type coordinates."; },
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+});
+$("cityPick").addEventListener("change", e => { if (!e.target.value) return; const [la, lo, h, n] = e.target.value.split(","); setObs({ lat: +la, lon: +lo, h: +h / 1000, name: n }, `Using ${n}.`); });
+$("coordBtn").addEventListener("click", () => {
+  const la = parseFloat($("latIn").value), lo = parseFloat($("lonIn").value);
+  if (!(la >= -90 && la <= 90 && lo >= -180 && lo <= 180)) { $("geoMsg").textContent = "Latitude must be between -90 and 90, longitude between -180 and 180."; return; }
+  setObs({ lat: la, lon: lo, h: 0, name: "Custom" }, "Using your coordinates.");
+});
+const gb = $("groupBox");
+GROUPS.forEach(g => {
+  const lab = document.createElement("label");
+  lab.innerHTML = `<input type="checkbox" id="g-${g.id}" ${groupOn[g.id] ? "checked" : ""}> <span>${g.label} <small>${g.note}</small></span>`;
+  lab.querySelector("input").addEventListener("change", e => { groupOn[g.id] = e.target.checked; store.set("st.groups", groupOn); });
+  gb.appendChild(lab);
+  const a = document.createElement("a"); a.href = groupUrl(g.id); a.target = "_blank"; a.rel = "noopener"; a.textContent = g.label; $("tleLinks").appendChild(a);
+});
+$("loadBtn").addEventListener("click", loadCelestrak);
+$("bannerLoad").addEventListener("click", () => { show("setup"); loadCelestrak(); });
+$("pasteBtn").addEventListener("click", () => {
+  const list = parseTle($("tleText").value, "pasted");
+  $("loadMsg").textContent = list.length ? "" : "";
+  if (list.length) { setSats(dedupe(list), false); show("map"); } else alertBox("No satellites found in the pasted text. Copy the whole page, including the lines starting with 1 and 2.");
+});
+$("tleFile").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; const list = parseTle(await f.text(), "pasted"); if (list.length) { setSats(dedupe(list), false); show("map"); } else alertBox("That file has no satellites in TLE format."); });
+$("demoBtn").addEventListener("click", () => { setSats(demoSats(), true); show("map"); });
+function alertBox(t) { $("loadMsg").textContent = t; }
+
+// ---------- tabs ----------
+function show(v) {
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.view === v));
+  ["map", "passes", "ar", "setup"].forEach(k => $("view-" + k).hidden = k !== v);
+  if (v === "map") drawSky(); if (v === "ar") drawAR();
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
+window.addEventListener("resize", () => { drawSky(); drawAR(); });
+
+// ---------- boot ----------
+if (!S) { document.querySelector("main").insertAdjacentHTML("afterbegin", `<div class="banner"><p>The orbit library did not load. Check your connection and reload.</p></div>`); return; }
+setSats(demoSats(), true);
+setInterval(tick, 1000);
+(function frame() { if (arOn || !$("view-ar").hidden) drawAR(); requestAnimationFrame(frame); })();
+// Try real data straight away; inside sandboxed previews this fails quietly and the demo stays.
+loadCelestrak().then(() => { if (isDemo) $("loadMsg").textContent = "CelesTrak could not be reached from here. This happens inside a sandboxed preview. Use the paste box below, or open the standalone file in your browser."; });
+})();
+</script>
+
+</body></html>
