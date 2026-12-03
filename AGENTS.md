@@ -3,15 +3,16 @@
 Instructions for any AI coding agent (Claude, Antigravity, Codex, Copilot…) working in this repo.
 
 ## What this project is
-Track satellites in the sky from where you're standing: a sky map of satellites above the horizon, upcoming passes (flagged when visible), a camera view that labels satellites when you point the phone at the sky, and setup for location and satellite groups.
+Track satellites orbiting Earth in real time: a full-screen interactive 3D globe showing satellites moving at true speed and altitude (with clickable identification, mission/work, country of origin, 3D orbit path, and visibility footprint), plus a zenith sky map, upcoming passes (flagged when visible), a phone camera AR view, and setup for location and satellite groups.
 
 ## Setup
 - **A single page, no build step:** `index.html`. Hosted on **GitHub Pages** (`.nojekyll`). A push to `main` updates the live site.
-- Orbits are computed with satellite.js 5.0.0 (from jsDelivr). Orbit data comes from CelesTrak (public catalog) and is cached in the browser for 2 hours.
+- Orbits are computed with satellite.js 5.0.0 and rendered in 3D with Three.js 0.169.0 (both from jsDelivr), with NASA Blue Marble / Black Marble imagery from jsDelivr (`three-globe@2.31.1`).
+- Orbit data (TLE) comes from CelesTrak (public catalog) and is cached in the browser for 2 hours. Individual satellite metadata (SATCAT country/owner, launch date, launch site, RCS) is fetched on demand on click and cached locally for 30 days.
 - Location, camera and compass need HTTPS.
 
 ## Project rules
-- Be gentle with CelesTrak: keep the 2-hour browser cache; don't download more often.
+- Be gentle with CelesTrak: keep the 2-hour TLE browser cache and on-demand SATCAT cache; don't download more often.
 - Public catalog only (no classified satellites).
 - Test the camera view on a real phone (iPhone and Android).
 
